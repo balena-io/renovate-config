@@ -1,4 +1,22 @@
 - commits:
+    - subject: Cache only the Renovate subdirectory
+      hash: 698a75a8f07b2eac2d7f9a9e6afb87833e994d5c
+      body: |
+        The cache saved all of /tmp/renovate/cache, and the prune step deleted
+        others/ and old containerbase/ entries before each save. Cache only
+        renovate/ instead, as the renovatebot/github-action README suggests, and
+        drop the prune step.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+  version: 2.15.268
+  title: ""
+  date: 2026-11-30T19:24:41.765Z
+- commits:
     - subject: Overwrite one Renovate cache object instead of one per run
       hash: 8f785b56d0cc88b7bbd257dc10123f53e81d1dea
       body: >
