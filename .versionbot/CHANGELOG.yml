@@ -1,4 +1,58 @@
 - commits:
+    - subject: Overwrite one Renovate cache object instead of one per run
+      hash: 8f785b56d0cc88b7bbd257dc10123f53e81d1dea
+      body: >
+        The cache key included the run ID, so every run uploaded a full copy and
+
+        restore only ever read the newest. On one runner host that left 68
+        copies
+
+        of a 734 MiB cache, about 49 GiB, waiting for the 7 day expiry.
+
+
+        Use a fixed key and save on every run, so the minio upload overwrites
+        the
+
+        previous object. The restore prefix still matches the old per-run keys
+
+        until they expire. Disable the save fallback to the GitHub cache, since
+        its
+
+        keys are immutable and a fixed key would pin the first copy forever.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+    - subject: Stop the Renovate cache from filling /tmp on VM runners
+      hash: 8d2061ffc0a37a3f0f7358e8be2034f84d9dce6b
+      body: >
+        On VM runners /tmp is a tmpfs sized from guest RAM, and extracting the
+
+        1.4 GB cache there failed with ENOSPC. The partial extract then left
+        /tmp
+
+        full, so Renovate crashed too.
+
+
+        Drop the cache dir when the restore fails, and prune the parts nothing
+
+        evicts before saving: the package manager caches under others/ and
+
+        containerbase downloads older than a week.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+  version: 2.15.267
+  title: ""
+  date: 2026-11-30T18:16:31.750Z
+- commits:
     - subject: Update aws-actions/configure-aws-credentials action to v6.3.1
       hash: 8141c737a84e32a4ee2dd78d0345f300ffb33be2
       body: |
