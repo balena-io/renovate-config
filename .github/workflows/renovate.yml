@@ -81,7 +81,10 @@ jobs:
       # https://docs.renovatebot.com/self-hosted-configuration/#logfile
       RENOVATE_LOG_FILE: /tmp/renovate/renovate.log
       RENOVATE_LOG_FILE_LEVEL: warn
-      cache_key: renovate-cache-${{ github.repository_owner }}-${{ inputs.environment }}-${{ github.run_id }}
+      # Use one fixed key so each save overwrites the previous object in minio.
+      # A key per run kept a full copy of the cache for every run until expiry.
+      # The restore key still matches the old per-run keys until they expire.
+      cache_key: renovate-cache-${{ github.repository_owner }}-${{ inputs.environment }}-latest
       restore_key: renovate-cache-${{ github.repository_owner }}-${{ inputs.environment }}-
 
     steps:
@@ -155,6 +158,13 @@ jobs:
             ${{ env.restore_key }}
           path: |
             ${{ env.RENOVATE_CACHE_DIR }}
+
+      # A failed extract leaves a partial cache behind. On a VM runner `/tmp` is
+      # a small tmpfs, so the partial cache can fill it and crash Renovate with
+      # ENOSPC. The restore step clears the matched key when it fails.
+      - name: Discard partial cache
+        if: steps.actions-cache.outputs.cache-matched-key == ''
+        run: sudo rm -rf "${RENOVATE_CACHE_DIR}"
 
       # Unfortunately, the permissions expected within renovate's docker container
       # are different than the ones given after the cache is restored. We have to
@@ -231,8 +241,27 @@ jobs:
             exit 1
           fi
 
-      # If there was a cache miss for this key, save a new cache.
+      # Each run restores the newest cache and saves all of it again, so data
+      # that nothing evicts stays in the cache forever. Delete it before the save:
+      # - `others/` holds the package manager caches (npm `_cacache` and `_logs`)
+      #   that Renovate creates for artifact updates. Renovate never prunes them.
+      #   https://github.com/renovatebot/renovate/blob/main/lib/util/fs/index.ts
+      # - `containerbase/` keeps one download for each tool version that
+      #   Renovate installs. Keep only the downloads of the last week.
+      # This step inherits `success()`, so a crashed run skips it.
+      - name: Prune Renovate cache
+        run: |
+          sudo du -h --max-depth=1 "${RENOVATE_CACHE_DIR}"
+          sudo rm -rf "${RENOVATE_CACHE_DIR}/others"
+          if [ -d "${RENOVATE_CACHE_DIR}/containerbase" ]; then
+            sudo find "${RENOVATE_CACHE_DIR}/containerbase" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} +
+          fi
+          sudo du -h --max-depth=1 "${RENOVATE_CACHE_DIR}"
+
+      # Save on every run. The S3 upload overwrites the object under the fixed key.
       # Use local S3 cache on self-hosted runners.
+      # Do not fall back to the GitHub cache: its keys are immutable, so a fixed
+      # key would keep the first fallback copy forever.
       # https://github.com/tespkg/actions-cache
       # https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows
       - name: Save actions cache
@@ -241,7 +270,7 @@ jobs:
         # as they run in the context of the main branch and would be vulnerable to cache poisoning.
         # https://0xn3va.gitbook.io/cheat-sheets/ci-cd/github/actions#cache-poisoning
         # https://adnanthekhan.com/2024/05/06/the-monsters-in-your-build-cache-github-actions-cache-poisoning/
-        if: steps.actions-cache.outputs.cache-hit != true && github.event_name != 'pull_request_target' && env.RENOVATE_DRY_RUN != 'full'
+        if: github.event_name != 'pull_request_target' && env.RENOVATE_DRY_RUN != 'full'
         # Unset AWS credentials so they don't override the minio credentials
         env:
           AWS_ACCESS_KEY_ID: actions-svcacct
@@ -257,7 +286,7 @@ jobs:
           secretKey: ${{ secrets.ACTIONS_CACHE_SECRET_KEY }}
           bucket: actions-cache
           region: local
-          use-fallback: true
+          use-fallback: false
           key: ${{ env.cache_key }}
           path: |
             ${{ env.RENOVATE_CACHE_DIR }}
