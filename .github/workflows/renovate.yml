@@ -131,6 +131,13 @@ jobs:
           REPOS: ${{ inputs.repositories }}
         run: echo "RENOVATE_REPOSITORIES=${REPOS}" >> "${GITHUB_ENV}"
 
+      # Cache only `renovate/`. It holds the repository cache and the package
+      # lookup cache.
+      # https://github.com/renovatebot/github-action#persisting-the-repository-cache
+      # Nothing evicts `others/` (the package manager caches). It grew to 7.5 GB
+      # and filled the `/tmp` tmpfs on VM runners.
+      # The `containerbase/` tool downloads are cheap to download again.
+      #
       # Use local S3 cache on self-hosted runners
       # https://github.com/tespkg/actions-cache
       # https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows
@@ -157,7 +164,7 @@ jobs:
           restore-keys: |
             ${{ env.restore_key }}
           path: |
-            ${{ env.RENOVATE_CACHE_DIR }}
+            ${{ env.RENOVATE_CACHE_DIR }}/renovate
 
       # A failed extract leaves a partial cache behind. On a VM runner `/tmp` is
       # a small tmpfs, so the partial cache can fill it and crash Renovate with
@@ -241,23 +248,6 @@ jobs:
             exit 1
           fi
 
-      # Each run restores the newest cache and saves all of it again, so data
-      # that nothing evicts stays in the cache forever. Delete it before the save:
-      # - `others/` holds the package manager caches (npm `_cacache` and `_logs`)
-      #   that Renovate creates for artifact updates. Renovate never prunes them.
-      #   https://github.com/renovatebot/renovate/blob/main/lib/util/fs/index.ts
-      # - `containerbase/` keeps one download for each tool version that
-      #   Renovate installs. Keep only the downloads of the last week.
-      # This step inherits `success()`, so a crashed run skips it.
-      - name: Prune Renovate cache
-        run: |
-          sudo du -h --max-depth=1 "${RENOVATE_CACHE_DIR}"
-          sudo rm -rf "${RENOVATE_CACHE_DIR}/others"
-          if [ -d "${RENOVATE_CACHE_DIR}/containerbase" ]; then
-            sudo find "${RENOVATE_CACHE_DIR}/containerbase" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} +
-          fi
-          sudo du -h --max-depth=1 "${RENOVATE_CACHE_DIR}"
-
       # Save on every run. The S3 upload overwrites the object under the fixed key.
       # Use local S3 cache on self-hosted runners.
       # Do not fall back to the GitHub cache: its keys are immutable, so a fixed
@@ -289,4 +279,4 @@ jobs:
           use-fallback: false
           key: ${{ env.cache_key }}
           path: |
-            ${{ env.RENOVATE_CACHE_DIR }}
+            ${{ env.RENOVATE_CACHE_DIR }}/renovate
