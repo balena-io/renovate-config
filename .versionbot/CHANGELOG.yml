@@ -1,4 +1,65 @@
 - commits:
+    - subject: Get the App token and AWS session right before the Renovate step
+      hash: a0cbde6d530cec49a7f6d933e51d260acf679547
+      body: |
+        The AWS login, cache restore and chown also ran on the token's hour.
+        Nothing before the Renovate step uses either credential, so get both
+        last. The AWS session also expires after an hour, so moving only the
+        token would leave it expiring first.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+    - subject: Fail the Renovate job on a github.com token 401
+      hash: 327a553efdc1987bc8ae2363f53612ed730079d0
+      body: |
+        Renovate logs a github.com 401 as a warning, skips the repository and
+        exits 0, so a run that outlives the App token goes green with the last
+        repositories never processed.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+    - subject: Save the Renovate cache after a failed run
+      hash: 453986eed4a693ba8d8ac1fb47a8a3aff31f0fed
+      body: |
+        A run that the token expiry fails saved nothing, so the next run
+        restored an older cache. Save on failure too, but skip cancelled runs,
+        dry runs, pull requests, and runs where Renovate didn't start or crashed
+        before start(), so an empty cache dir can't overwrite the good object.
+
+        The save is one S3 PUT to the fixed key, so a failed upload keeps the
+        previous object.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+    - subject: Pull the Renovate image before minting the App token
+      hash: 2201cd6c16a29c194353e9b77b3c1b82f4d591d8
+      body: |
+        The App token expires an hour after it's minted, and the action pulled
+        the image after that. The pull normally takes 1-4 minutes and once took
+        15.8, all of it out of the token's hour.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+  version: 2.15.269
+  title: ""
+  date: 2026-12-04T19:44:18.998Z
+- commits:
     - subject: Cache only the Renovate subdirectory
       hash: 698a75a8f07b2eac2d7f9a9e6afb87833e994d5c
       body: |
