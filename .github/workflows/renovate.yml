@@ -41,6 +41,8 @@ env:
   # https://docs.renovatebot.com/modules/datasource/docker/
   # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate packageName=renovate/renovate
   RENOVATE_VERSION: 44.65.5-full
+  # Lowercase so the action's `env-regex` does not pass the value to Renovate.
+  renovate_image: ghcr.io/renovatebot/renovate
   RENOVATE_DRY_RUN: ""
   RENOVATE_ONBOARDING: "false"
   RENOVATE_REQUIRE_CONFIG: "optional"
@@ -94,32 +96,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # https://github.com/product-os/decode-private-key
-      - name: Decode private key
-        id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015 # v0.0.5
-        with:
-          secret: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
-
-      # https://github.com/actions/create-github-app-token
-      - name: Generate GitHub App installation token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: app_token
-        with:
-          # https://github.com/apps/balena-renovate
-          # https://github.com/organizations/product-os/settings/apps/balena-renovate
-          client-id: ${{ vars.RENOVATE_APP_ID || '335686' }}
-          private-key: ${{ steps.decode.outputs.private-key }}
-          owner: ${{ github.repository_owner }}
-
-      # https://docs.renovatebot.com/modules/datasource/aws-machine-image/
-      # https://docs.renovatebot.com/modules/datasource/aws-rds/
-      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        if: vars.AWS_IAM_ROLE
-        with:
-          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
-          role-session-name: github-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-          role-to-assume: '${{ vars.AWS_IAM_ROLE }}'  # environment specific
+      # Pull the image before the workflow mints the App token (see "Decode
+      # private key"). The action's `docker run` then finds the image locally and
+      # does not pull it again. If this pull fails, the action pulls a missing
+      # image itself, so a registry error here must not fail the job.
+      # https://docs.docker.com/reference/cli/docker/container/run/#pull
+      - name: Pull Renovate image
+        continue-on-error: true
+        run: docker pull "${renovate_image}:${RENOVATE_VERSION}"
 
       - name: Enable dry-run
         run: echo "RENOVATE_DRY_RUN=full" >> "${GITHUB_ENV}"
@@ -183,13 +167,45 @@ jobs:
           mkdir -p "${RENOVATE_CACHE_DIR}"
           sudo chown -R 12021:0 "$(dirname "${RENOVATE_CACHE_DIR}")"
 
+      # Get the credentials last, right before Renovate. The App token and the AWS
+      # session both expire 1 hour after GitHub or AWS issues them, so the image
+      # pull and the cache restore must not use that hour.
+      # https://docs.renovatebot.com/modules/datasource/aws-machine-image/
+      # https://docs.renovatebot.com/modules/datasource/aws-rds/
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        if: vars.AWS_IAM_ROLE
+        with:
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: github-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          role-to-assume: '${{ vars.AWS_IAM_ROLE }}'  # environment specific
+
+      # https://github.com/product-os/decode-private-key
+      - name: Decode private key
+        id: decode
+        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015 # v0.0.5
+        with:
+          secret: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+
+      # https://github.com/actions/create-github-app-token
+      - name: Generate GitHub App installation token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app_token
+        with:
+          # https://github.com/apps/balena-renovate
+          # https://github.com/organizations/product-os/settings/apps/balena-renovate
+          client-id: ${{ vars.RENOVATE_APP_ID || '335686' }}
+          private-key: ${{ steps.decode.outputs.private-key }}
+          owner: ${{ github.repository_owner }}
+
       # https://github.com/renovatebot/github-action
       - uses: renovatebot/github-action@ebcbb513d07ead4d9c0c2139064301db05e84a3e # v46.3.15
+        id: renovate
         with:
           # https://docs.renovatebot.com/configuration-options
           # https://docs.renovatebot.com/self-hosted-configuration
           configurationFile: ${{ inputs.config_file }}
           token: ${{ steps.app_token.outputs.token }}
+          renovate-image: ${{ env.renovate_image }}
           renovate-version: ${{ env.RENOVATE_VERSION }}
           # https://github.com/renovatebot/github-action?tab=readme-ov-file#env-regex
           env-regex: "^(?:RENOVATE_\\w+|LOG_LEVEL|AWS_\\w+)$"
@@ -233,8 +249,7 @@ jobs:
       # job reported success. Read the marker out of the log file instead.
       #
       # This step inherits the default `success()` condition, so it runs only when
-      # the action reported success. It also runs before the cache is saved, so a
-      # crashed run cannot write its cache.
+      # the action reported success.
       # https://github.com/renovatebot/renovate/blob/main/lib/renovate.ts
       - name: Detect swallowed Renovate crash
         run: |
@@ -247,8 +262,21 @@ jobs:
             grep '"msg":"unhandledRejection"' "${RENOVATE_LOG_FILE}"
             exit 1
           fi
+          # Renovate logs each 401 from github.com as a warning and exits 0. The App
+          # token expires 1 hour after the mint, so a long run ends green and
+          # Renovate skips the last repositories.
+          # https://github.com/renovatebot/renovate/blob/44.65.5/lib/util/http/github.ts
+          if grep -F '"msg":"github.com token 401 unauthorized"' "${RENOVATE_LOG_FILE}"; then
+            echo "::error::A github.com request from Renovate got 401 unauthorized, probably from an expired token. Check the repositories above."
+            exit 1
+          fi
 
-      # Save on every run. The S3 upload overwrites the object under the fixed key.
+      # Save after a failed run too: a run that the token expiry fails still holds
+      # the cache of each repository it finished. The S3 upload replaces the
+      # object under the fixed key in one atomic upload, so a failed upload keeps
+      # the old one.
+      # After a failed run, save only when the restore matched. Otherwise the
+      # directory holds little or nothing and would overwrite the good cache.
       # Use local S3 cache on self-hosted runners.
       # Do not fall back to the GitHub cache: its keys are immutable, so a fixed
       # key would keep the first fallback copy forever.
@@ -260,7 +288,13 @@ jobs:
         # as they run in the context of the main branch and would be vulnerable to cache poisoning.
         # https://0xn3va.gitbook.io/cheat-sheets/ci-cd/github/actions#cache-poisoning
         # https://adnanthekhan.com/2024/05/06/the-monsters-in-your-build-cache-github-actions-cache-poisoning/
-        if: github.event_name != 'pull_request_target' && env.RENOVATE_DRY_RUN != 'full'
+        if: >-
+          !cancelled()
+          && steps.renovate.outcome != 'skipped'
+          && (success() || steps.actions-cache.outputs.cache-matched-key != '')
+          && env.RENOVATE_DRY_RUN == ''
+          && github.event_name != 'pull_request'
+          && github.event_name != 'pull_request_target'
         # Unset AWS credentials so they don't override the minio credentials
         env:
           AWS_ACCESS_KEY_ID: actions-svcacct
