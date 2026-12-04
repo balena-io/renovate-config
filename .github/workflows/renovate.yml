@@ -194,6 +194,7 @@ jobs:
 
       # https://github.com/renovatebot/github-action
       - uses: renovatebot/github-action@ebcbb513d07ead4d9c0c2139064301db05e84a3e # v46.3.15
+        id: renovate
         with:
           # https://docs.renovatebot.com/configuration-options
           # https://docs.renovatebot.com/self-hosted-configuration
@@ -243,8 +244,7 @@ jobs:
       # job reported success. Read the marker out of the log file instead.
       #
       # This step inherits the default `success()` condition, so it runs only when
-      # the action reported success. It also runs before the cache is saved, so a
-      # crashed run cannot write its cache.
+      # the action reported success.
       # https://github.com/renovatebot/renovate/blob/main/lib/renovate.ts
       - name: Detect swallowed Renovate crash
         run: |
@@ -258,7 +258,12 @@ jobs:
             exit 1
           fi
 
-      # Save on every run. The S3 upload overwrites the object under the fixed key.
+      # Save after a failed run too: a run that the token expiry fails still holds
+      # the cache of each repository it finished. The S3 upload replaces the
+      # object under the fixed key in one atomic upload, so a failed upload keeps
+      # the old one.
+      # After a failed run, save only when the restore matched. Otherwise the
+      # directory holds little or nothing and would overwrite the good cache.
       # Use local S3 cache on self-hosted runners.
       # Do not fall back to the GitHub cache: its keys are immutable, so a fixed
       # key would keep the first fallback copy forever.
@@ -270,7 +275,13 @@ jobs:
         # as they run in the context of the main branch and would be vulnerable to cache poisoning.
         # https://0xn3va.gitbook.io/cheat-sheets/ci-cd/github/actions#cache-poisoning
         # https://adnanthekhan.com/2024/05/06/the-monsters-in-your-build-cache-github-actions-cache-poisoning/
-        if: github.event_name != 'pull_request_target' && env.RENOVATE_DRY_RUN != 'full'
+        if: >-
+          !cancelled()
+          && steps.renovate.outcome != 'skipped'
+          && (success() || steps.actions-cache.outputs.cache-matched-key != '')
+          && env.RENOVATE_DRY_RUN == ''
+          && github.event_name != 'pull_request'
+          && github.event_name != 'pull_request_target'
         # Unset AWS credentials so they don't override the minio credentials
         env:
           AWS_ACCESS_KEY_ID: actions-svcacct
