@@ -41,6 +41,8 @@ env:
   # https://docs.renovatebot.com/modules/datasource/docker/
   # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate packageName=renovate/renovate
   RENOVATE_VERSION: 44.65.5-full
+  # Lowercase so the action's `env-regex` does not pass the value to Renovate.
+  renovate_image: ghcr.io/renovatebot/renovate
   RENOVATE_DRY_RUN: ""
   RENOVATE_ONBOARDING: "false"
   RENOVATE_REQUIRE_CONFIG: "optional"
@@ -93,6 +95,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The App token expires 1 hour after this workflow mints it. Pull the image
+      # first, so a slow pull does not use that hour. The action's `docker run`
+      # then finds the image locally and does not pull it again.
+      # https://docs.docker.com/reference/cli/docker/container/run/#pull
+      - name: Pull Renovate image
+        run: docker pull "${renovate_image}:${RENOVATE_VERSION}"
 
       # https://github.com/product-os/decode-private-key
       - name: Decode private key
@@ -190,6 +199,7 @@ jobs:
           # https://docs.renovatebot.com/self-hosted-configuration
           configurationFile: ${{ inputs.config_file }}
           token: ${{ steps.app_token.outputs.token }}
+          renovate-image: ${{ env.renovate_image }}
           renovate-version: ${{ env.RENOVATE_VERSION }}
           # https://github.com/renovatebot/github-action?tab=readme-ov-file#env-regex
           env-regex: "^(?:RENOVATE_\\w+|LOG_LEVEL|AWS_\\w+)$"
