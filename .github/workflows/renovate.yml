@@ -96,39 +96,14 @@ jobs:
         with:
           persist-credentials: false
 
-      # The App token expires 1 hour after this workflow mints it. Pull the image
-      # first, so a slow pull does not use that hour. The action's `docker run`
-      # then finds the image locally and does not pull it again.
+      # Pull the image before the workflow mints the App token (see "Decode
+      # private key"). The action's `docker run` then finds the image locally and
+      # does not pull it again. If this pull fails, the action pulls a missing
+      # image itself, so a registry error here must not fail the job.
       # https://docs.docker.com/reference/cli/docker/container/run/#pull
       - name: Pull Renovate image
+        continue-on-error: true
         run: docker pull "${renovate_image}:${RENOVATE_VERSION}"
-
-      # https://github.com/product-os/decode-private-key
-      - name: Decode private key
-        id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015 # v0.0.5
-        with:
-          secret: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
-
-      # https://github.com/actions/create-github-app-token
-      - name: Generate GitHub App installation token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: app_token
-        with:
-          # https://github.com/apps/balena-renovate
-          # https://github.com/organizations/product-os/settings/apps/balena-renovate
-          client-id: ${{ vars.RENOVATE_APP_ID || '335686' }}
-          private-key: ${{ steps.decode.outputs.private-key }}
-          owner: ${{ github.repository_owner }}
-
-      # https://docs.renovatebot.com/modules/datasource/aws-machine-image/
-      # https://docs.renovatebot.com/modules/datasource/aws-rds/
-      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        if: vars.AWS_IAM_ROLE
-        with:
-          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
-          role-session-name: github-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-          role-to-assume: '${{ vars.AWS_IAM_ROLE }}'  # environment specific
 
       - name: Enable dry-run
         run: echo "RENOVATE_DRY_RUN=full" >> "${GITHUB_ENV}"
@@ -191,6 +166,36 @@ jobs:
         run: |
           mkdir -p "${RENOVATE_CACHE_DIR}"
           sudo chown -R 12021:0 "$(dirname "${RENOVATE_CACHE_DIR}")"
+
+      # Get the credentials last, right before Renovate. The App token and the AWS
+      # session both expire 1 hour after GitHub or AWS issues them, so the image
+      # pull and the cache restore must not use that hour.
+      # https://docs.renovatebot.com/modules/datasource/aws-machine-image/
+      # https://docs.renovatebot.com/modules/datasource/aws-rds/
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        if: vars.AWS_IAM_ROLE
+        with:
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: github-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          role-to-assume: '${{ vars.AWS_IAM_ROLE }}'  # environment specific
+
+      # https://github.com/product-os/decode-private-key
+      - name: Decode private key
+        id: decode
+        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015 # v0.0.5
+        with:
+          secret: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+
+      # https://github.com/actions/create-github-app-token
+      - name: Generate GitHub App installation token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app_token
+        with:
+          # https://github.com/apps/balena-renovate
+          # https://github.com/organizations/product-os/settings/apps/balena-renovate
+          client-id: ${{ vars.RENOVATE_APP_ID || '335686' }}
+          private-key: ${{ steps.decode.outputs.private-key }}
+          owner: ${{ github.repository_owner }}
 
       # https://github.com/renovatebot/github-action
       - uses: renovatebot/github-action@ebcbb513d07ead4d9c0c2139064301db05e84a3e # v46.3.15
