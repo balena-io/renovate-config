@@ -23,7 +23,7 @@
     "renovate": "44.255.1"
   },
   "engines": {
-    "node": "^24.0.0"
+    "node": "^26.0.0"
   },
   "versionist": {
     "publishedAt": "2026-12-07T15:35:49.788Z"
