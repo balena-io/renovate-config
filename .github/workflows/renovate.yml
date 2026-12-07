@@ -209,6 +209,12 @@ jobs:
           renovate-version: ${{ env.RENOVATE_VERSION }}
           # https://github.com/renovatebot/github-action?tab=readme-ov-file#env-regex
           env-regex: "^(?:RENOVATE_\\w+|LOG_LEVEL|AWS_\\w+)$"
+          # The action mounts only `configurationFile` into the container. A JS
+          # config file cannot read a sibling file in the caller's checkout
+          # without this read-only mount. Keep the `/tmp:/tmp` default, because
+          # the Renovate cache and log file are under `/tmp/renovate`.
+          # https://github.com/renovatebot/github-action/blob/v46.3.15/src/input.ts
+          docker-volumes: "/tmp:/tmp;${{ github.workspace }}:/github-workspace:ro"
         env:
           AWS_REGION: ${{ env.AWS_REGION }}
           AWS_DEFAULT_REGION: ${{ env.AWS_REGION }}
