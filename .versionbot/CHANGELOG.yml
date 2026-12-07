@@ -1,4 +1,21 @@
 - commits:
+    - subject: Mount the caller's workspace read-only in the Renovate container
+      hash: ddd7f6ffd705f46859924ad2278958c9179d8142
+      body: |
+        The action mounts only the config file, so a JS config can't read
+        sibling files from the caller's checkout. Mount the workspace at
+        /github-workspace and keep the /tmp default.
+      footer:
+        Change-type: minor
+        change-type: minor
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+  version: 2.16.0
+  title: ""
+  date: 2026-12-07T15:35:49.336Z
+- commits:
     - subject: Get the App token and AWS session right before the Renovate step
       hash: a0cbde6d530cec49a7f6d933e51d260acf679547
       body: |
