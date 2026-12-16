@@ -223,8 +223,9 @@
       "enabled": false
     },
     {
-      "description": "Schedule pre-commit updates for a small window once per month (noise reduction)",
+      "description": "Schedule pre-commit updates for a small window once per month (noise reduction). Hooks run in CI, so wait 7 days before taking a new hook tag.",
       "matchManagers": ["pre-commit"],
+      "minimumReleaseAge": "7 days",
       "prPriority": -1,
       "schedule": ["* 0-3 15 * *"]
     },
