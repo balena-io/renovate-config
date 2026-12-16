@@ -1,4 +1,21 @@
 - commits:
+    - subject: Wait 7 days before taking a new pre-commit hook tag
+      hash: 01dbe266b459a2887c9702e3e8ffae9b9d98035e
+      body: |
+        pre-commit hooks run in CI, so a new hook tag runs code in every
+        consumer's pipeline. Hold pre-commit updates for 7 days so a bad or
+        compromised tag has time to be pulled first.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: Kyle Harding <kyle@balena.io>
+        signed-off-by: Kyle Harding <kyle@balena.io>
+      author: Kyle Harding
+      nested: []
+  version: 2.16.1
+  title: ""
+  date: 2026-12-16T21:30:34.783Z
+- commits:
     - subject: Mount the caller's workspace read-only in the Renovate container
       hash: ddd7f6ffd705f46859924ad2278958c9179d8142
       body: |
